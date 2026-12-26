@@ -1,43 +1,23 @@
-# Copyright The Rook Authors.
-# SPDX-License-Identifier: Apache-2.0
+# Copyright Broadcom, Inc. All Rights Reserved.
+# SPDX-License-Identifier: APACHE-2.0
 
-# Ceph Consumer Controller Image
-# Lightweight image with only kubectl and Python for K8s resource sync
+# Synchronizes the connection to a Rook-Ceph cluster from another Kubernetes cluster. Used by the ceph-consumer chart
 
 FROM python:3.12-alpine
 
-LABEL maintainer="Rook Community <rook-dev@googlegroups.com>"
-LABEL org.opencontainers.image.title="Ceph Consumer Controller"
-LABEL org.opencontainers.image.description="Sync controller for connecting Kubernetes clusters to external Rook-Ceph storage"
-LABEL org.opencontainers.image.source="https://github.com/rook/rook"
-LABEL org.opencontainers.image.licenses="Apache-2.0"
-
-ARG KUBECTL_VERSION=v1.35.0
+ARG KUBECTL_VERSION=v1.36.3
 ARG TARGETARCH=amd64
 
-# Install kubectl and Python dependencies
-RUN apk add --no-cache curl ca-certificates \
-    && curl -fsSL "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${TARGETARCH}/kubectl" \
-        -o /usr/local/bin/kubectl \
+RUN apk add --no-cache ca-certificates \
+    && wget -qO /usr/local/bin/kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${TARGETARCH}/kubectl" \
+    && wget -qO /tmp/kubectl.sha256 "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${TARGETARCH}/kubectl.sha256" \
+    && echo "$(cat /tmp/kubectl.sha256)  /usr/local/bin/kubectl" | sha256sum -c - \
     && chmod +x /usr/local/bin/kubectl \
-    && kubectl version --client \
-    && pip install --no-cache-dir pyyaml \
-    && apk del curl \
-    && rm -rf /var/cache/apk/*
+    && rm /tmp/kubectl.sha256 \
+    && pip install --no-cache-dir pyyaml==6.0.3
 
-# Create non-root user
-RUN addgroup -g 65532 -S nonroot \
-    && adduser -u 65532 -S -G nonroot -h /app nonroot
+COPY scripts/sync.py /app/sync.py
 
-# Create app directory
 WORKDIR /app
-
-# Copy sync script
-COPY --chown=nonroot:nonroot scripts/sync.py /app/sync.py
-RUN chmod +x /app/sync.py
-
-# Switch to non-root user
 USER 65532:65532
-
-# Default entrypoint
 ENTRYPOINT ["python3", "/app/sync.py"]
